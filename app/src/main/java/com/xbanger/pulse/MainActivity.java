@@ -1,30 +1,18 @@
 package com.xbanger.pulse;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.database.Cursor;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.OpenableColumns;
-import android.view.MotionEvent;
-import android.view.View;
-import android.view.animation.OvershootInterpolator;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ListView;
-import android.widget.SeekBar;
-import android.widget.TextView;
-import android.widget.Toast;
-import androidx.media3.common.Player;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
+import androidx.media3.common.MediaItem;
 import androidx.media3.session.MediaController;
 import androidx.media3.session.SessionToken;
 import com.google.common.util.concurrent.ListenableFuture;
@@ -33,102 +21,148 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
+/** Shows the web design and passes its buttons to the background player. */
 public class MainActivity extends Activity {
-  private static final int WHITE = 0xFFF1F1F3, BLACK = 0xFF08080A, GREY = 0xFF2A2A2F;
-  private final List<String> titles = new ArrayList<>();
   private final Handler tick = new Handler(Looper.getMainLooper());
   private ListenableFuture<MediaController> future;
   private MediaController player;
-  private ArrayAdapter<String> adapter;
-  private ListView list;
-  private TextView now;
-  private Button play;
-  private SeekBar seek;
+  private WebView web;
+  private String sent;
 
   @Override
   protected void onCreate(Bundle state) {
     super.onCreate(state);
-    getWindow().setStatusBarColor(BLACK);
-    getWindow().setNavigationBarColor(BLACK);
-    LinearLayout root = new LinearLayout(this);
-    root.setOrientation(LinearLayout.VERTICAL);
-    root.setBackgroundColor(BLACK);
-    root.setPadding(dp(16), dp(16), dp(16), dp(8));
-    root.addView(text("Pulse", 34, WHITE));
-    TextView me = text("SAIF AKA XBANGER", 12, 0xFF90909A);
-    me.setLetterSpacing(0.25f);
-    root.addView(me);
-    root.addView(button("+ Add music", true, v -> pick()), box(-1, 0));
-    list = new ListView(this);
-    list.setDivider(null);
-    list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
-    adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_activated_1, titles);
-    list.setAdapter(adapter);
-    list.setOnItemClickListener((a, v, i, id) -> playAt(i));
-    list.setOnItemLongClickListener((a, v, i, id) -> {
-      confirmRemove(i);
-      return true;
-    });
-    root.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-    now = text("Nothing playing", 16, WHITE);
-    now.setSingleLine(true);
-    root.addView(now);
-    seek = new SeekBar(this);
-    seek.setMax(1000);
-    seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-      public void onProgressChanged(SeekBar bar, int value, boolean fromUser) {
-        if (fromUser && player != null && player.getDuration() > 0) player.seekTo(player.getDuration() * value / 1000);
-      }
-      public void onStartTrackingTouch(SeekBar bar) {}
-      public void onStopTrackingTouch(SeekBar bar) {}
-    });
-    root.addView(seek);
-    LinearLayout row = new LinearLayout(this);
-    row.addView(button("Shuffle", false, v -> shuffle()), box(0, 1));
-    row.addView(button("«", false, v -> { if (player != null) player.seekToPreviousMediaItem(); }), box(0, 1));
-    play = button("▶", true, v -> toggle());
-    row.addView(play, box(0, 1));
-    row.addView(button("»", false, v -> { if (player != null) player.seekToNextMediaItem(); }), box(0, 1));
-    root.addView(row);
-    setContentView(root);
-    refresh();
-
+    getWindow().setStatusBarColor(0xFF08080A);
+    getWindow().setNavigationBarColor(0xFF08080A);
+    web = new WebView(this);
+    web.setBackgroundColor(0xFF08080A);
+    web.getSettings().setJavaScriptEnabled(true);
+    web.addJavascriptInterface(this, "App");
+    web.loadUrl("file:///android_asset/index.html");
+    setContentView(web);
     SessionToken token = new SessionToken(this, new ComponentName(this, PlayerService.class));
     future = new MediaController.Builder(this, token).buildAsync();
     future.addListener(() -> {
       try {
         player = future.get();
       } catch (Exception e) {
-        toast("Player could not start");
-        return;
+        player = null;
       }
-      player.addListener(new Player.Listener() {
-        @Override
-        public void onEvents(Player p, Player.Events events) {
-          update();
-        }
-      });
-      update();
     }, this::runOnUiThread);
     tick.post(new Runnable() {
       public void run() {
-        if (player != null && player.getDuration() > 0) seek.setProgress((int) (player.getCurrentPosition() * 1000 / player.getDuration()));
-        tick.postDelayed(this, 500);
+        push();
+        tick.postDelayed(this, 250);
       }
     });
   }
 
-  private void refresh() {
-    titles.clear();
-    JSONArray all = PlayerService.songs(this);
-    for (int i = 0; i < all.length(); i++) titles.add(all.optJSONArray(i).optString(1));
-    adapter.notifyDataSetChanged();
+  private void push() {
+    if (player == null) return;
+    try {
+      String library = PlayerService.songs(this).toString();
+      JSONObject s = new JSONObject();
+      if (!library.equals(sent)) {
+        s.put("songs", new JSONArray(library));
+        sent = library;
+      }
+      MediaItem item = player.getCurrentMediaItem();
+      s.put("cur", item == null ? "" : item.mediaId);
+      s.put("on", player.isPlaying());
+      s.put("p", player.getCurrentPosition());
+      s.put("d", Math.max(0, player.getDuration()));
+      s.put("sh", player.getShuffleModeEnabled());
+      s.put("rep", player.getRepeatMode());
+      web.evaluateJavascript("update(" + s + ")", null);
+    } catch (JSONException e) {
+      sent = null;
+    }
   }
 
-  private void save(JSONArray all) {
+  private void ui(Runnable task) {
+    runOnUiThread(() -> {
+      if (player != null) task.run();
+    });
+  }
+
+  @JavascriptInterface public void ready() { runOnUiThread(() -> sent = null); }
+  @JavascriptInterface public void add() { runOnUiThread(this::pick); }
+  @JavascriptInterface public void play(String id, boolean likedOnly) { ui(() -> start(id, likedOnly)); }
+  @JavascriptInterface public void next() { ui(() -> player.seekToNextMediaItem()); }
+  @JavascriptInterface public void shuffle() { ui(() -> player.setShuffleModeEnabled(!player.getShuffleModeEnabled())); }
+  @JavascriptInterface public void repeat() { ui(() -> player.setRepeatMode((player.getRepeatMode() + 2) % 3)); }
+  @JavascriptInterface public void like(String id) { runOnUiThread(() -> change(id, false)); }
+  @JavascriptInterface public void remove(String id) { runOnUiThread(() -> change(id, true)); }
+
+  @JavascriptInterface
+  public void toggle() {
+    ui(() -> {
+      if (player.isPlaying()) player.pause();
+      else if (player.getMediaItemCount() > 0) {
+        player.prepare();
+        player.play();
+      } else start(null, false);
+    });
+  }
+
+  @JavascriptInterface
+  public void prev() {
+    ui(() -> {
+      if (player.getCurrentPosition() > 3000) player.seekTo(0);
+      else player.seekToPreviousMediaItem();
+    });
+  }
+
+  @JavascriptInterface
+  public void seek(double part) {
+    ui(() -> {
+      if (player.getDuration() > 0) player.seekTo((long) (player.getDuration() * part));
+    });
+  }
+
+  private void start(String id, boolean likedOnly) {
+    getSharedPreferences("pulse", 0).edit().putBoolean("liked", likedOnly).apply();
+    List<MediaItem> list = PlayerService.items(this);
+    if (list.isEmpty()) {
+      pick();
+      return;
+    }
+    int index = 0;
+    for (int i = 0; i < list.size(); i++) if (list.get(i).mediaId.equals(id)) index = i;
+    player.setMediaItems(list, index, 0);
+    player.prepare();
+    player.play();
+  }
+
+  private void change(String id, boolean delete) {
+    JSONArray all = PlayerService.songs(this);
+    for (int i = 0; i < all.length(); i++) {
+      JSONArray song = all.optJSONArray(i);
+      if (!song.optString(0).equals(id)) continue;
+      try {
+        if (delete) all.remove(i);
+        else song.put(3, !song.optBoolean(3));
+      } catch (JSONException e) {
+        return;
+      }
+      break;
+    }
+    store(all);
+    if (delete && player != null) {
+      for (int i = 0; i < player.getMediaItemCount(); i++) {
+        if (player.getMediaItemAt(i).mediaId.equals(id)) {
+          player.removeMediaItem(i);
+          break;
+        }
+      }
+    }
+  }
+
+  private void store(JSONArray all) {
     getSharedPreferences("pulse", 0).edit().putString("songs", all.toString()).apply();
-    refresh();
   }
 
   private void pick() {
@@ -151,9 +185,16 @@ public class MainActivity extends Activity {
     for (int i = 0; i < all.length(); i++) have.add(all.optJSONArray(i).optString(0));
     for (Uri uri : picked) {
       getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-      if (have.add(uri.toString())) all.put(new JSONArray().put(uri.toString()).put(name(uri)));
+      if (!have.add(uri.toString())) continue;
+      String n = name(uri);
+      int dash = n.indexOf(" - ");
+      all.put(new JSONArray()
+          .put(uri.toString())
+          .put(dash > 0 ? n.substring(dash + 3) : n)
+          .put(dash > 0 ? n.substring(0, dash) : "Unknown artist")
+          .put(false));
     }
-    save(all);
+    store(all);
   }
 
   private String name(Uri uri) {
@@ -167,98 +208,18 @@ public class MainActivity extends Activity {
     return "Song";
   }
 
-  private void playAt(int i) {
-    if (player == null) return;
-    player.setMediaItems(PlayerService.items(this), i, 0);
-    player.prepare();
-    player.play();
-  }
-
-  private void toggle() {
-    if (player == null) return;
-    if (player.isPlaying()) player.pause();
-    else if (player.getMediaItemCount() > 0) {
-      player.prepare();
-      player.play();
-    } else if (!titles.isEmpty()) playAt(0);
-    else pick();
-  }
-
-  private void shuffle() {
-    if (player == null) return;
-    player.setShuffleModeEnabled(!player.getShuffleModeEnabled());
-    toast(player.getShuffleModeEnabled() ? "Shuffle on" : "Shuffle off");
-  }
-
-  private void confirmRemove(int i) {
-    new AlertDialog.Builder(this)
-        .setMessage("Remove " + titles.get(i) + "?")
-        .setPositiveButton("Remove", (dialog, which) -> {
-          JSONArray all = PlayerService.songs(this);
-          all.remove(i);
-          save(all);
-          if (player != null && i < player.getMediaItemCount()) player.removeMediaItem(i);
-        })
-        .setNegativeButton("Keep", null)
-        .show();
-  }
-
-  private void update() {
-    boolean has = player.getMediaItemCount() > 0;
-    now.setText(has ? player.getMediaMetadata().title : "Nothing playing");
-    play.setText(player.isPlaying() ? "❚❚" : "▶");
-    if (has) list.setItemChecked(player.getCurrentMediaItemIndex(), true);
-  }
-
-  private Button button(String label, boolean light, View.OnClickListener tap) {
-    Button b = new Button(this);
-    b.setText(label);
-    b.setAllCaps(false);
-    b.setTextSize(16);
-    b.setTextColor(light ? BLACK : WHITE);
-    GradientDrawable shape = new GradientDrawable();
-    shape.setColor(light ? WHITE : GREY);
-    shape.setCornerRadius(dp(40));
-    b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x809999A8), shape, null));
-    b.setStateListAnimator(null);
-    b.setPadding(0, 0, 0, 0);
-    b.setOnTouchListener((v, event) -> {
-      if (event.getAction() != MotionEvent.ACTION_MOVE) {
-        float size = event.getAction() == MotionEvent.ACTION_DOWN ? 0.85f : 1f;
-        v.animate().scaleX(size).scaleY(size).setInterpolator(new OvershootInterpolator(4)).setDuration(250);
-      }
-      return false;
+  @Override
+  public void onBackPressed() {
+    web.evaluateJavascript("back()", closed -> {
+      if (!"true".equals(closed)) moveTaskToBack(true);
     });
-    b.setOnClickListener(tap);
-    return b;
-  }
-
-  private LinearLayout.LayoutParams box(int width, float weight) {
-    LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(width, dp(54), weight);
-    p.setMargins(dp(4), dp(8), dp(4), dp(8));
-    return p;
-  }
-
-  private TextView text(String value, int size, int color) {
-    TextView t = new TextView(this);
-    t.setText(value);
-    t.setTextSize(size);
-    t.setTextColor(color);
-    return t;
-  }
-
-  private int dp(int value) {
-    return (int) (value * getResources().getDisplayMetrics().density);
-  }
-
-  private void toast(String message) {
-    Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
   }
 
   @Override
   protected void onDestroy() {
     tick.removeCallbacksAndMessages(null);
     MediaController.releaseFuture(future);
+    web.destroy();
     super.onDestroy();
   }
 }

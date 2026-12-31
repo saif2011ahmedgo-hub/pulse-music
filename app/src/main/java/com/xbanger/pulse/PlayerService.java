@@ -31,14 +31,16 @@ public class PlayerService extends MediaSessionService {
   }
 
   static List<MediaItem> items(Context c) {
+    boolean likedOnly = c.getSharedPreferences("pulse", 0).getBoolean("liked", false);
     JSONArray all = songs(c);
     List<MediaItem> out = new ArrayList<>();
     for (int i = 0; i < all.length(); i++) {
       JSONArray s = all.optJSONArray(i);
+      if (likedOnly && !s.optBoolean(3)) continue;
       out.add(new MediaItem.Builder()
           .setMediaId(s.optString(0))
           .setUri(s.optString(0))
-          .setMediaMetadata(new MediaMetadata.Builder().setTitle(s.optString(1)).setArtist("Pulse").build())
+          .setMediaMetadata(new MediaMetadata.Builder().setTitle(s.optString(1)).setArtist(s.optString(2, "Pulse")).build())
           .build());
     }
     return out;
