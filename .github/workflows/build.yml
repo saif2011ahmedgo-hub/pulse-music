@@ -17,11 +17,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore
-      - run: gradle assembleDebug --no-daemon
+      - run: |
+          test -n "$KEY"
+          echo "$KEY" | base64 -d > pulse.p12
+          gradle assembleDebug --no-daemon
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
       - name: Release APK
         env:
           GH_TOKEN: ${{ github.token }}

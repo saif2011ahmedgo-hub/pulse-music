@@ -4,12 +4,21 @@ plugins {
 android {
   namespace "com.xbanger.pulse"
   compileSdk 34
+  signingConfigs {
+    debug {
+      storeFile rootProject.file("pulse.p12")
+      storeType "pkcs12"
+      storePassword System.getenv("KEY_PASS")
+      keyAlias "pulse"
+      keyPassword System.getenv("KEY_PASS")
+    }
+  }
   defaultConfig {
     applicationId "com.xbanger.pulse"
     minSdk 26
     targetSdk 34
-    versionCode 2
-    versionName "2.0"
+    versionCode 3
+    versionName "2.1"
   }
   compileOptions {
     sourceCompatibility JavaVersion.VERSION_17

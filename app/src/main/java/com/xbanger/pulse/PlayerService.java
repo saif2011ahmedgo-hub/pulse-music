@@ -97,6 +97,9 @@ public class PlayerService extends MediaSessionService {
   public void onCreate() {
     super.onCreate();
     prefs = prefs(this);
+    DefaultMediaNotificationProvider note = new DefaultMediaNotificationProvider.Builder(this).build();
+    note.setSmallIcon(R.drawable.bars);
+    setMediaNotificationProvider(note);
     exo = new ExoPlayer.Builder(this)
         .setAudioAttributes(AudioAttributes.DEFAULT, true)
         .setHandleAudioBecomingNoisy(true)
