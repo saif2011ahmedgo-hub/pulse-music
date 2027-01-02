@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     web.setBackgroundColor(DARK);
     web.getSettings().setJavaScriptEnabled(true);
     web.getSettings().setAllowFileAccess(true);
+    web.getSettings().setDomStorageEnabled(true);
     web.addJavascriptInterface(this, "App");
     web.setWebViewClient(new WebViewClient() {
       @Override
@@ -127,7 +128,8 @@ public class MainActivity extends Activity {
           .put("pos", player.getCurrentPosition())
           .put("dur", Math.max(0, player.getDuration()))
           .put("shuffle", prefs.getBoolean("shuffle", false))
-          .put("repeat", prefs.getInt("repeat", 0));
+          .put("repeat", prefs.getInt("repeat", 0))
+          .put("speed", player.getPlaybackParameters().speed);
       web.evaluateJavascript("onState(" + s + ")", null);
     } catch (JSONException e) {
       // nothing to show
@@ -150,9 +152,9 @@ public class MainActivity extends Activity {
   }
 
   @JavascriptInterface
-  public void play(String id, boolean likedOnly) {
+  public void play(String id, String ids) {
     runOnUiThread(() -> {
-      prefs.edit().putBoolean("likedOnly", likedOnly).apply();
+      prefs.edit().putString("queue", ids).apply();
       if (player == null) return;
       List<MediaItem> list = PlayerService.queue(this);
       for (int i = 0; i < list.size(); i++) {
@@ -190,6 +192,18 @@ public class MainActivity extends Activity {
       }
       pushState();
     });
+  }
+
+  @JavascriptInterface
+  public void speed(double value) {
+    runOnUiThread(() -> {
+      if (player != null) player.setPlaybackSpeed((float) value);
+    });
+  }
+
+  @JavascriptInterface
+  public void sleep(int minutes) {
+    runOnUiThread(() -> prefs.edit().putLong("sleep", minutes > 0 ? System.currentTimeMillis() + minutes * 60000L : 0).apply());
   }
 
   @JavascriptInterface

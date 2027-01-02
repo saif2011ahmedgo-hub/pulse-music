@@ -16,6 +16,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,6 +30,8 @@ public class PlayerService extends MediaSessionService {
   private static final SessionCommand REPEAT = new SessionCommand("repeat", Bundle.EMPTY);
   private ExoPlayer exo;
   private MediaSession session;
+  private final android.os.Handler clock = new android.os.Handler(android.os.Looper.getMainLooper());
+  private final Runnable nap = () -> exo.pause();
   private SharedPreferences prefs;
   private SharedPreferences.OnSharedPreferenceChangeListener watch;
 
@@ -83,13 +86,20 @@ public class PlayerService extends MediaSessionService {
   }
 
   static List<MediaItem> queue(Context c) {
-    boolean likedOnly = prefs(c).getBoolean("likedOnly", false);
     JSONArray all = songs(c);
+    Map<String, JSONObject> byId = new LinkedHashMap<>();
+    for (int i = 0; i < all.length(); i++) byId.put(all.optJSONObject(i).optString("id"), all.optJSONObject(i));
     List<MediaItem> out = new ArrayList<>();
-    for (int i = 0; i < all.length(); i++) {
-      JSONObject s = all.optJSONObject(i);
-      if (!likedOnly || s.optBoolean("liked")) out.add(item(s));
+    try {
+      JSONArray ids = new JSONArray(prefs(c).getString("queue", "[]"));
+      for (int i = 0; i < ids.length(); i++) {
+        JSONObject s = byId.get(ids.optString(i));
+        if (s != null) out.add(item(s));
+      }
+    } catch (JSONException e) {
+      out.clear();
     }
+    if (out.isEmpty()) for (JSONObject s : byId.values()) out.add(item(s));
     return out;
   }
 
@@ -172,7 +182,11 @@ public class PlayerService extends MediaSessionService {
         .build();
     buttons();
     watch = (p, key) -> {
-      if ("library".equals(key)) {
+      if ("sleep".equals(key)) {
+        clock.removeCallbacks(nap);
+        long wait = p.getLong("sleep", 0) - System.currentTimeMillis();
+        if (wait > 0) clock.postDelayed(nap, wait);
+      } else if ("library".equals(key)) {
         sync();
       } else if ("repeat".equals(key) || "shuffle".equals(key)) {
         modes();
@@ -240,6 +254,7 @@ public class PlayerService extends MediaSessionService {
     prefs.unregisterOnSharedPreferenceChangeListener(watch);
     session.release();
     session = null;
+    clock.removeCallbacks(nap);
     exo.release();
     super.onDestroy();
   }
