@@ -82,7 +82,7 @@ dialog::backdrop{background:#000c}
 <div class="row" id="tools"><button id="selb">Select</button><button id="sortb">Sort: added</button><button id="sleepb">Sleep timer</button><button id="spdb">Speed 1×</button><button id="delpl" hidden>Delete playlist</button></div>
 </header>
 <main id="list"></main>
-<div id="mini"><img id="mc" alt="" hidden><div class="info"><b id="mt"></b><small id="ma"></small></div><button id="mp"></button><button id="mn"></button></div>
+<div id="mini"><img id="mc" alt="" hidden><div class="info"><b id="mt"></b><small id="ma"></small></div><button id="mpv"></button><button id="mp"></button><button id="mn"></button></div>
 <section id="now">
 <div class="row spread wide"><button id="close">Close</button><button id="editnow">Edit</button></div>
 <div id="blob"><img id="cover" alt="" hidden><span id="note">♪</span></div>
@@ -232,7 +232,8 @@ $('#close').onclick=()=>$('#now').classList.remove('open');
 $('#editnow').onclick=()=>{const s=cur();if(s)edit(s)};
 $('#mp').onclick=$('#play').onclick=toggle;
 $('#mn').onclick=$('#next').onclick=()=>App.control('next',0);
-$('#prev').onclick=()=>App.control('prev',0);
+$('#prev').onclick=$('#mpv').onclick=()=>App.control('prev',0);
+$('#mpv').innerHTML=ico('prev');
 $('#shuf').onclick=()=>App.control('shuffle',0);
 $('#rep').onclick=()=>App.control('repeat',0);
 seek.oninput=()=>{drag=true;seek.style.setProperty('--p',seek.value/10+'%')};
